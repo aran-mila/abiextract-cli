@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -160,3 +162,51 @@ def load_abi(path: Path) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         raise ValueError('ABI file must contain a JSON array')
     return [entry for entry in raw if isinstance(entry, dict)]
+
+
+def render_text(functions: list[dict[str, Any]], events: list[dict[str, Any]]) -> str:
+    lines = []
+    for row in functions:
+        lines.append(row['selector'] + '  ' + row['signature'])
+    for row in events:
+        lines.append(row['topic'] + '  ' + row['signature'])
+    return '\n'.join(lines)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog='abiextract',
+        description='Extract function selectors and event topics from ABI JSON.',
+    )
+    parser.add_argument('abi', type=Path, help='path to an ABI JSON array')
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--selectors', action='store_true', help='show function selectors only')
+    group.add_argument('--events', action='store_true', help='show event topics only')
+    parser.add_argument('--json', action='store_true', help='emit JSON instead of text')
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        abi = load_abi(args.abi)
+        show_functions = args.selectors or not (args.selectors or args.events)
+        show_events = args.events or not (args.selectors or args.events)
+        functions = extract_functions(abi) if show_functions else []
+        events = extract_events(abi) if show_events else []
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        print(f'abiextract: {exc}', file=sys.stderr)
+        return 2
+    if args.json:
+        payload = {'functions': functions, 'events': events}
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        text = render_text(functions, events)
+        if text:
+            print(text)
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
